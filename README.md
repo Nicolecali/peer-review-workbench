@@ -9,7 +9,7 @@
 
 ---
 
-## 三步上手（傻瓜式操作）
+## 三步上手
 
 1. **打开网页**：点击上方链接进入工作台（首次打开会看到一份虚构示例，方便先体验界面）。
 2. **拖入稿件**：直接把收到的**审稿文件夹**拖进网页，或点击顶部的 **`Select folder`** / **`Select files`** 选中你的 `.docx`、`Supplementary Tables.xlsx`、`Figure 1–N.pdf`、`Supplementary Figures.pdf`。
