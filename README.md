@@ -1,43 +1,53 @@
-# Peer Review Workbench
+# Peer Review Workbench（科研审稿人工作台）
 
-A **100% local-first, privacy-preserving academic peer-review workbench** built for journal reviewers (Nature, Science, Cell, and multi-file submission packages) who receive a manuscript as separate Word documents, multi-sheet Excel supplementary tables, and individual/multi-page Figure PDFs.
+专为 **Nature / Science / Cell 等多文件投稿包裹**（一个 Word 正文 + 一个补充材料 Word + 一个多表 Excel + 一堆独立图表 PDF）打造的**零配置审稿工作台**。
 
-## Privacy Guarantee (Zero Server Upload)
+**立即在线使用（无需安装，打开即用）：**
+👉 **https://nicolecali.github.io/peer-review-workbench/**
 
-Peer-reviewed manuscripts are confidential. **Nothing ever leaves your browser:**
-- All `.docx` parsing ([JSZip](https://stuk.github.io/jszip/) + XML), `.xlsx`/`.csv` parsing ([SheetJS](https://sheetjs.com/)), and `.pdf` rendering & text extraction ([PDF.js](https://mozilla.github.io/pdf.js/)) run **exclusively in client-side browser memory**.
-- No backend server, no analytics, no external API calls for file processing.
-- All vendor libraries are self-hosted in `vendor/`.
-- Review notes and checklists are stored locally in browser `localStorage`, scoped per manuscript title hash.
-- The public repository ships only with a **100% synthetic sample dataset** (`demo/syntheticDemo.js`) so reviewers can preview the UI immediately before loading their own folder.
+> **隐私安全保证**：所有 Word、Excel、PDF 均**仅在你自己的浏览器本地解析**，**不会上传到任何服务器**，绝不泄露未发表稿件；批注也只保存在你的本地浏览器中。
 
-## Features
+---
 
-- **Folder / Multi-File Drag-and-Drop**: Drop an entire submission folder containing:
-  - Main manuscript (`.docx` or `.pdf`)
-  - Supplementary material (`.docx`)
-  - Main figures (`Figure 1.pdf`..`Figure N.pdf`, or images)
-  - Supplementary / Extended Data figures (`Supplementary Figures.pdf` multi-page or individual PDFs)
-  - Supplementary tables (`.xlsx`, `.xls`, `.csv`, `.tsv`)
-- **Smart Inline Cross-References**: Automatically links `Fig. 1`, `Extended Data Fig. 1`, `Fig. S1`, `Table S1`, `Supplementary Methods`, and superscript citation numbers (`1,2`) in the reading pane directly to the right-hand Figure Light-Table, Data Tables Explorer, or reference popover.
-- **High-Resolution Figure Light-Table & Compare Mode**: Automatically pairs Figure PDFs with their exact legends extracted from Word, supports `Fit` / `100%` / `175%` / `275%` zoom + drag-to-pan, side-by-side **Compare** mode (e.g., Main Figure vs. Supplementary Figure), and one-click raw PDF opening.
-- **Interactive Supplementary Tables Explorer**: Multi-sheet switcher, live row filtering, numeric-aware column sorting, `P < 0.05` quick filter and highlighting on statistical p-value columns, pagination for large tables, and CSV export.
-- **Side-by-Side Supplementary Text**: Read `Supplementary Methods` alongside the main manuscript `Results` or `Methods`.
-- **Global Search (`Cmd/Ctrl + K`)**: Instant search across manuscript text, supplementary text, figure legends, PDF-extracted figure text, and table rows.
-- **Anchored Peer-Review Pad**: Attach `Major`, `Minor`, `Question`, or `Verified` notes directly to paragraph IDs (`P7`), figures, or tables, complete a rigor checklist, and export a formatted Markdown peer-review report.
+## 三步上手（傻瓜式操作）
 
-## Local Development
+1. **打开网页**：点击上方链接进入工作台（首次打开会看到一份虚构示例，方便先体验界面）。
+2. **拖入稿件**：直接把收到的**审稿文件夹**拖进网页，或点击顶部的 **`Select folder`** / **`Select files`** 选中你的 `.docx`、`Supplementary Tables.xlsx`、`Figure 1–N.pdf`、`Supplementary Figures.pdf`。
+3. **开始审稿并导出**：
+   - 点正文里的 `Fig. 1`、`Fig. S1`、`Table S1` 或上标参考文献，右侧自动定位对应图表或表格；
+   - 支持 **Zoom 缩放**、**Compare 双图并排对比**、补充表格 **`P < 0.05` 一键筛选**、全局 **`⌘K` / `Ctrl+K` 搜索**；
+   - 点任意段落旁的 **`+ Note`** 或图表工具栏 **`+ Cite figure`** 写意见，最后点右上角 **`Export review`** 一键复制或下载 `.md` 审稿报告。
 
-Zero build step required. Serve the directory over HTTP:
+---
+
+## 常见疑问
+
+- **一定要拉代码到本地吗？**
+  **不需要。** 直接打开上方网址即可使用，文件同样只在你电脑本地解析，不经过任何后端服务器。
+- **文件名不规范没自动识别怎么办？**
+  点右上角 **`Load submission`（或 `Manage files`）**，手动把对应文件改成“Main manuscript / Supplementary / Figure / Tables”即可。
+
+---
+
+## 离线 / 断网本地运行（可选）
+
+如果你需要在**完全断网环境**或内网电脑使用，只需下载源码并在目录里起一个本地网页服务即可（不要直接双击 `index.html`）：
 
 ```bash
+git clone https://github.com/Nicolecali/peer-review-workbench.git
+cd peer-review-workbench
 python3 -m http.server 8080
 ```
 
-Then open `http://localhost:8080`.
+然后浏览器打开 `http://localhost:8080` 即可离线使用。
 
-## Deploy to Vercel or GitHub Pages
+---
 
-1. Create a new GitHub repository and push this directory (`main` branch).
-2. **Vercel**: Import the GitHub repository in Vercel (Framework Preset: `Other`, Output Directory: `.`). `vercel.json` is preconfigured with `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
-3. **GitHub Pages**: Enable **Settings -> Pages -> Source: GitHub Actions**; `.github/workflows/pages.yml` deploys automatically on push to `main`.
+## English Quick Start
+
+A **100% browser-local academic peer-review workbench** for multi-file submissions (`.docx` manuscript, `.docx` supplement, `.xlsx`/`.csv` tables, and separate figure `.pdf`s).
+
+- **Live App (Zero Install):** https://nicolecali.github.io/peer-review-workbench/
+- **Privacy:** Everything runs strictly inside browser memory. Zero files are ever uploaded.
+- **Usage:** Open the link -> drag & drop your submission folder -> click inline `Fig. 1` / `Table S1` links -> zoom/compare figures, filter tables, anchor review notes to paragraphs, and export your Markdown report.
+- **Offline / Self-host:** Clone this repo and run `python3 -m http.server 8080` (or deploy to Vercel / GitHub Pages with zero build step).
