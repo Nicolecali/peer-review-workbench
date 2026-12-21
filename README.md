@@ -1,6 +1,6 @@
 # Peer Review Workbench（科研审稿人工作台）
 
-专为 **Nature / Science / Cell 等多文件投稿包裹**（一个 Word 正文 + 一个补充材料 Word + 一个多表 Excel + 一堆独立图表 PDF）打造的**零配置审稿工作台**。
+专为 **Nature / Science（多文件包裹：Word 正文 + 补充材料 + Excel + 独立 PDF）** 以及 **Cell Press（单一合并 PDF：含封面信、Rebuttal、行号正文、STAR Methods、主图、附图、附表下载页）** 打造的**零配置审稿工作台**。
 
 **立即在线使用（无需安装，打开即用）：**
 👉 **https://nicolecali.github.io/peer-review-workbench/**

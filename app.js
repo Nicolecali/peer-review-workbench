@@ -7,6 +7,11 @@ import {
   parseImageFigureFile,
 } from "./parsers/pdfParser.js";
 import {
+  isCombinedManuscriptPdf,
+  parseCellCombinedPdf,
+  renderCellPdfPage,
+} from "./parsers/cellPdfParser.js";
+import {
   collectFilesFromDataTransfer,
   classifySubmissionFiles,
 } from "./parsers/fileClassifier.js";
@@ -607,9 +612,43 @@ async function processClassifiedFiles(classified) {
         els.loaderProgress.textContent = `Parsing ${file.name}...`;
         manuscript = await parseDocxFile(file, "manuscript");
         tables.push(...(manuscript.inlineTables || []));
+      } else if (role === "cell_combined_pdf") {
+        els.loaderProgress.textContent = `Analyzing combined PDF ${file.name}...`;
+        const cellBundle = await parseCellCombinedPdf(file, (msg) => {
+          els.loaderProgress.textContent = msg;
+        });
+        manuscript = cellBundle.manuscript;
+        if (cellBundle.supplementary?.paragraphs?.length) {
+          suppParagraphsAll.push(...cellBundle.supplementary.paragraphs);
+          Object.assign(suppLegendsAll, cellBundle.supplementary.legends || {});
+        }
+        tables.push(...(cellBundle.tables || []));
+        if (cellBundle.pdfUrl) state.activeObjectUrls.push(cellBundle.pdfUrl);
+        for (const fg of cellBundle.figures || []) {
+          if (fg.objectUrls) state.activeObjectUrls.push(...fg.objectUrls);
+          figures.push(fg);
+        }
       } else if (role === "manuscript_pdf") {
-        els.loaderProgress.textContent = `Extracting text from ${file.name}...`;
-        manuscript = await parseManuscriptPdfFile(file);
+        if (await isCombinedManuscriptPdf(file)) {
+          item.role = "cell_combined_pdf";
+          const cellBundle = await parseCellCombinedPdf(file, (msg) => {
+            els.loaderProgress.textContent = msg;
+          });
+          manuscript = cellBundle.manuscript;
+          if (cellBundle.supplementary?.paragraphs?.length) {
+            suppParagraphsAll.push(...cellBundle.supplementary.paragraphs);
+            Object.assign(suppLegendsAll, cellBundle.supplementary.legends || {});
+          }
+          tables.push(...(cellBundle.tables || []));
+          if (cellBundle.pdfUrl) state.activeObjectUrls.push(cellBundle.pdfUrl);
+          for (const fg of cellBundle.figures || []) {
+            if (fg.objectUrls) state.activeObjectUrls.push(...fg.objectUrls);
+            figures.push(fg);
+          }
+        } else {
+          els.loaderProgress.textContent = `Extracting text from ${file.name}...`;
+          manuscript = await parseManuscriptPdfFile(file);
+        }
       } else if (role === "supplementary") {
         els.loaderProgress.textContent = `Parsing ${file.name}...`;
         const parsedSupp = await parseDocxFile(file, "supplementary");
@@ -746,6 +785,7 @@ function renderLoaderFilesList() {
   els.btnReapplyRoles.classList.remove("hidden");
 
   const roleOptions = [
+    ["cell_combined_pdf", "Combined Cell / Journal PDF"],
     ["manuscript", "Main manuscript (.docx)"],
     ["manuscript_pdf", "Main manuscript (.pdf)"],
     ["supplementary", "Supplementary text (.docx)"],
@@ -981,9 +1021,15 @@ function injectSmartLinks(escapedHtml) {
   );
 
   out = out.replace(
-    /\b(Supplementary\s+(?:Methods?|Material|Note|Information))\b/gi,
+    /\b(Supplementary\s+(?:Methods?|Material|Note|Information)|Supplemental\s+Information)\b/gi,
     (match) =>
       `<button type="button" class="smart-xref" data-xref-type="supp-doc" data-xref-id="supp_methods">${match}</button>`
+  );
+
+  out = out.replace(
+    /\b(STAR\s*Methods)\b/gi,
+    (match) =>
+      `<button type="button" class="smart-xref" data-xref-type="section" data-xref-id="methods">${match}</button>`
   );
 
   return out;
@@ -1117,6 +1163,15 @@ function bindDocumentInteractiveEvents(container) {
         setActiveStage("supp-doc");
         const target = document.getElementById("side-supp_methods");
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (type === "section") {
+        setActiveDoc("manuscript");
+        const target = Array.from(document.querySelectorAll(".ms-section-h2")).find((el) =>
+          el.textContent.toLowerCase().includes(id.toLowerCase())
+        );
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          flashElement(target);
+        }
       }
     });
   });
@@ -1195,8 +1250,24 @@ function renderFigureStage() {
 
   els.figureSelector.value = fig.id;
   els.linkRawPdf.href = fig.pdf ? (fig.pdfPage > 1 ? `${fig.pdf}#page=${fig.pdfPage}` : fig.pdf) : "#";
-  els.figureImgPrimary.src = fig.image;
-  els.figureImgPrimary.alt = fig.label;
+  if (fig.image) {
+    els.figureImgPrimary.src = fig.image;
+    els.figureImgPrimary.alt = fig.label;
+  } else if (fig._lazyDoc) {
+    els.figureImgPrimary.removeAttribute("src");
+    els.figureImgPrimary.alt = `Rendering ${fig.label}...`;
+    renderCellPdfPage(fig._lazyDoc, fig.pdfPage).then((res) => {
+      fig.image = res.url;
+      fig.width = res.width;
+      fig.height = res.height;
+      state.activeObjectUrls.push(res.url);
+      if (state.activeFigureId === fig.id) {
+        els.figureImgPrimary.src = res.url;
+        els.figureImgPrimary.alt = fig.label;
+        applyFigureZoom();
+      }
+    });
+  }
 
   els.railFigureGrid.querySelectorAll(".rail-fig-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.figId === fig.id);
@@ -1207,9 +1278,25 @@ function renderFigureStage() {
   if (state.compareMode) {
     const comp = state.figures.find((f) => f.id === state.compareFigureId) || state.figures[0];
     els.figureCompareSelector.value = comp.id;
-    els.figureImgCompare.src = comp.image;
-    els.figureImgCompare.alt = comp.label;
     els.linkComparePdf.href = comp.pdf ? (comp.pdfPage > 1 ? `${comp.pdf}#page=${comp.pdfPage}` : comp.pdf) : "#";
+    if (comp.image) {
+      els.figureImgCompare.src = comp.image;
+      els.figureImgCompare.alt = comp.label;
+    } else if (comp._lazyDoc) {
+      els.figureImgCompare.removeAttribute("src");
+      els.figureImgCompare.alt = `Rendering ${comp.label}...`;
+      renderCellPdfPage(comp._lazyDoc, comp.pdfPage).then((res) => {
+        comp.image = res.url;
+        comp.width = res.width;
+        comp.height = res.height;
+        state.activeObjectUrls.push(res.url);
+        if (state.compareMode && state.compareFigureId === comp.id) {
+          els.figureImgCompare.src = res.url;
+          els.figureImgCompare.alt = comp.label;
+          applyFigureZoom();
+        }
+      });
+    }
   }
 
   els.figureLegendTitle.textContent = fig.label;
@@ -1395,6 +1482,9 @@ function renderTableRows() {
             }
           }
           const display = formatTableCell(val);
+          if (/^https?:\/\//i.test(display.trim())) {
+            return `<td class="cell-nowrap"><a class="compact-link" href="${escapeHtml(display.trim())}" target="_blank" rel="noopener">Download link</a></td>`;
+          }
           if (!display.includes(" ") && display.length <= 36) {
             cls = cls ? `${cls} cell-nowrap` : "cell-nowrap";
           }

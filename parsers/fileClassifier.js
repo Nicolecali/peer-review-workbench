@@ -63,7 +63,13 @@ export function classifySubmissionFiles(fileList) {
 
   // Classify PDF files
   for (const f of pdfFiles) {
-    if (/manuscript|main[-_\s]?text|paper/i.test(f.name) && !mainDocx.length) {
+    if (
+      !mainDocx.length &&
+      (pdfFiles.length === 1 ||
+        /(?:cancer[-_\s]?cell|molecular[-_\s]?cell|cell[-_\s]?press|immunity|neuron|manuscript|draft|_r\d|combined)/i.test(f.name))
+    ) {
+      roles.push({ file: f, role: "cell_combined_pdf" });
+    } else if (/manuscript|main[-_\s]?text|paper/i.test(f.name) && !mainDocx.length) {
       roles.push({ file: f, role: "manuscript_pdf" });
     } else if (/(?:supp|extended|ed[-_\s]?fig|fig[-_\s]?s\d)/i.test(f.name)) {
       roles.push({ file: f, role: "supp_figure_pdf" });
