@@ -73,8 +73,12 @@ function isPureHeading(text) {
     "AUTHOR CONTRIBUTIONS",
     "Declaration of Interests",
     "DECLARATION OF INTERESTS",
+    "Reference",
+    "REFERENCE",
     "References",
     "REFERENCES",
+    "Additional Resources",
+    "ADDITIONAL RESOURCES",
     "Figure Legends",
     "Figure legends",
     "Supplemental Figure Legends",
@@ -213,7 +217,7 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
     }
   }
 
-  // Propagate cover_letter -> rebuttal -> manuscript before backmatter
+  // Propagate cover -> cover_letter -> rebuttal -> manuscript before backmatter
   let activeZone = "cover";
   for (let i = 0; i < backStart; i++) {
     const pg = pages[i];
@@ -221,22 +225,21 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
       activeZone = "cover_letter";
     } else if (pg.role === "rebuttal") {
       activeZone = "rebuttal";
-    } else if (
-      pg.role === "unknown" &&
-      activeZone !== "manuscript" &&
-      // Detect start of line-numbered main manuscript (starts with "1 <Title>" or "Summary"/"Introduction" + line numbers)
-      (pg.lines.some((ln) => /^1\s+\S{3,}/.test(ln)) &&
+    } else if (pg.role === "unknown" && activeZone !== "manuscript" && pg.pageNum > 3) {
+      const hasLinkedRefsBanner = /Click here to view linked References/i.test(pg.compact);
+      const hasSeqLines123 =
+        pg.lines.some((ln) => /^1\s+\S{3,}/.test(ln)) &&
         pg.lines.some((ln) => /^2\s+\S+/.test(ln)) &&
-        pg.pageNum > 3)
-    ) {
-      activeZone = "manuscript";
-    } else if (
-      pg.role === "unknown" &&
-      activeZone !== "manuscript" &&
-      pg.lines.some((ln) => /^(?:\d+\s+)?(?:Highlights|Summary|Introduction)\b/i.test(ln)) &&
-      pg.pageNum > 4
-    ) {
-      activeZone = "manuscript";
+        pg.lines.some((ln) => /^3\s+\S+/.test(ln));
+      const looksLikeRefsOnly =
+        pg.lines.some((ln) => /^\d+\.\s+[A-Z][a-z]+,\s+[A-Z]\./.test(ln)) &&
+        !hasLinkedRefsBanner;
+      const hasMainHeading = pg.lines.some((ln) =>
+        /^(?:\d+\s+)?(?:Highlights|Summary|Introduction)\b/i.test(ln)
+      );
+      if (hasLinkedRefsBanner || (hasSeqLines123 && !looksLikeRefsOnly) || (hasMainHeading && pg.pageNum > 6)) {
+        activeZone = "manuscript";
+      }
     }
 
     if (pg.role === "unknown") pg.role = activeZone;
@@ -351,38 +354,53 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
     let blockText = "";
     let blockStartLine = null;
     let blockPage = pg.pageNum;
+    let currentRefNum = null;
 
     const flushBlock = () => {
       if (!blockText.trim()) return;
       const txt = blockText.trim();
       const gid = blockStartLine ? `L${blockStartLine}` : `p${blockPage}`;
 
-      // Legend detection
+      // Legend detection (handle both "Figure 1." and "Figure S1." even with inline line numbers)
       const legMain = txt.match(/^(?:Figure|Fig\.?)\s+(\d+)\.\s+/i);
-      const legSupp = txt.match(/^(?:Figure|Fig\.?|Supplemental\s+Figure)\s+S(\d+)\.\s+/i);
-      if (legSupp) {
+      const legSupp = txt.match(/^(?:Figure|Fig\.?|Supplemental\s+Figure|Supplementary\s+Figure)\s+S?(\d+)\.\s+/i);
+      const isExplicitSupp = /^(?:Figure|Fig\.?)\s+S\d+\./i.test(txt) || /^(?:Supplemental|Supplementary)\s+Figure/i.test(txt);
+
+      if (inReferences) {
+        const refMatch = txt.match(/^(\d{1,3})\.\s+(.+)$/);
+        if (refMatch) {
+          const rNum = parseInt(refMatch[1], 10);
+          references.push({ num: rNum, text: refMatch[2].trim(), raw: txt });
+        } else if (currentRefNum !== null) {
+          references.push({ num: currentRefNum, text: txt, raw: `${currentRefNum}. ${txt}` });
+        }
+        pushPara(paragraphs, txt, "reference", "references", "References", gid);
+        currentRefNum = null;
+      } else if (isExplicitSupp && legSupp) {
         activeLegendIsSupp = true;
         activeLegendBucket = `figs${legSupp[1]}`;
-        if (!suppLegends[activeLegendBucket]) suppLegends[activeLegendBucket] = [];
-        suppLegends[activeLegendBucket].push({
+        if (!suppLegends[activeLegendBucket]) {
+          suppLegends[activeLegendBucket] = { id: activeLegendBucket, label: `Figure S${legSupp[1]}`, paragraphs: [] };
+        }
+        suppLegends[activeLegendBucket].paragraphs.push({
           runs: [{ text: txt, bold: false, italic: false, sup: false, sub: false }],
         });
         pushPara(paragraphs, txt, "figure_legend", "figure_legends", "Figure legends", gid);
       } else if (legMain) {
         activeLegendIsSupp = false;
         activeLegendBucket = `fig${legMain[1]}`;
-        if (!legends[activeLegendBucket]) legends[activeLegendBucket] = [];
-        legends[activeLegendBucket].push({
+        if (!legends[activeLegendBucket]) {
+          legends[activeLegendBucket] = { id: activeLegendBucket, label: `Figure ${legMain[1]}`, paragraphs: [] };
+        }
+        legends[activeLegendBucket].paragraphs.push({
           runs: [{ text: txt, bold: false, italic: false, sup: false, sub: false }],
         });
         pushPara(paragraphs, txt, "figure_legend", "figure_legends", "Figure legends", gid);
-      } else if (inReferences) {
-        pushPara(paragraphs, txt, "reference", "references", "References", gid);
       } else {
-        if (activeLegendBucket && currentSecId === "figure_legends" && txt.startsWith("(")) {
+        if (activeLegendBucket && currentSecId === "figure_legends") {
           const targetMap = activeLegendIsSupp ? suppLegends : legends;
           if (targetMap[activeLegendBucket]) {
-            targetMap[activeLegendBucket].push({
+            targetMap[activeLegendBucket].paragraphs.push({
               runs: [{ text: txt, bold: false, italic: false, sup: false, sub: false }],
             });
           }
@@ -400,7 +418,7 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
       if (isPureHeading(text)) {
         flushBlock();
         const lower = text.toLowerCase();
-        inReferences = lower === "references";
+        inReferences = lower === "references" || lower === "reference";
         if (lower.includes("figure legend")) {
           currentSecId = "figure_legends";
           currentSecTitle = "Figure legends";
@@ -412,6 +430,10 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
           currentSecId = "key_resources";
           currentSecTitle = "Key Resources Table";
           activeLegendBucket = null;
+        } else if (inReferences) {
+          currentSecId = "references";
+          currentSecTitle = "References";
+          activeLegendBucket = null;
         } else {
           currentSecId = lower.replace(/[^a-z0-9]+/g, "_");
           currentSecTitle = text;
@@ -421,7 +443,20 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
         continue;
       }
 
-      if (/^(?:Figure|Fig\.?|Supplemental\s+Figure)\s+S?\d+\./i.test(text)) {
+      if (inReferences) {
+        const startRef = text.match(/^(\d{1,3})\.\s+(\S.*)$/);
+        if (startRef) {
+          flushBlock();
+          currentRefNum = parseInt(startRef[1], 10);
+          blockStartLine = lineNum;
+          blockText = text;
+          continue;
+        }
+        blockText += (blockText ? " " : "") + text;
+        continue;
+      }
+
+      if (/^(?:Figure|Fig\.?|Supplemental\s+Figure|Supplementary\s+Figure)\s+S?\d+\./i.test(text)) {
         flushBlock();
         currentSecId = "figure_legends";
         currentSecTitle = "Figure legends";
@@ -430,8 +465,7 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
       if (blockStartLine === null && lineNum !== null) blockStartLine = lineNum;
       blockText += (blockText ? " " : "") + text;
 
-      // Flush every ~550 chars ending cleanly on punctuation for readable paragraphs
-      if (blockText.length > 520 && /[.!?]$/.test(text)) {
+      if (!activeLegendBucket && blockText.length > 520 && /[.!?]$/.test(text)) {
         flushBlock();
       }
     }
@@ -446,8 +480,8 @@ export async function parseCellCombinedPdf(file, onProgress = null) {
 
   // Pair extracted legends directly onto figures
   for (const fig of figures) {
-    const legArr = fig.kind === "main" ? legends[fig.id] : suppLegends[fig.id];
-    if (legArr && legArr.length) fig.legendParagraphs = legArr;
+    const legObj = fig.kind === "main" ? legends[fig.id] : suppLegends[fig.id];
+    if (legObj?.paragraphs?.length) fig.legendParagraphs = legObj.paragraphs;
   }
 
   // Pre-render the first figure immediately so the light-table is crisp on load

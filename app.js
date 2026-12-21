@@ -742,12 +742,15 @@ async function processClassifiedFiles(classified) {
 
     // Pair legends from manuscript and supplementary material onto figures
     for (const fig of figures) {
+      if (fig.legendParagraphs?.length) continue;
       if (fig.kind === "main") {
         const leg = manuscript.legends?.[fig.id] || manuscript.legends?.[`edfig${fig.number}`];
-        if (leg) fig.legendParagraphs = leg.paragraphs;
+        if (leg?.paragraphs?.length) fig.legendParagraphs = leg.paragraphs;
+        else if (Array.isArray(leg) && leg.length) fig.legendParagraphs = leg;
       } else {
         const leg = suppLegendsAll[fig.id] || manuscript.legends?.[fig.id];
-        if (leg) fig.legendParagraphs = leg.paragraphs;
+        if (leg?.paragraphs?.length) fig.legendParagraphs = leg.paragraphs;
+        else if (Array.isArray(leg) && leg.length) fig.legendParagraphs = leg;
       }
     }
 
