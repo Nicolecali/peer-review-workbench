@@ -1075,7 +1075,10 @@ function renderDocument() {
     const isRef = p.kind === "reference";
     const isMeta = p.kind === "frontmatter_meta" || p.sectionId === "declarations" || p.sectionId === "abbreviations";
     const notes = state.review.notes.filter((n) => n.refId === fullAnchorId);
-    const bodyHtml = renderRunsHtml(p.runs, !isRef && !isMeta);
+    const bodyHtml =
+      isRef && !state.searchQuery
+        ? linkifyDoiAndUrls(escapeHtml(p.text))
+        : renderRunsHtml(p.runs, !isRef && !isMeta);
 
     const notesHtml = notes.length
       ? `<div class="inline-notes-stack">${notes
@@ -1222,6 +1225,40 @@ function expandCiteSpec(spec) {
   return nums;
 }
 
+function cleanTrailingPunct(str) {
+  return String(str || "").replace(/[.,;:\])]+$/, "");
+}
+
+function extractDoi(text) {
+  const m = String(text || "").match(/(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)/i);
+  if (!m) return null;
+  return cleanTrailingPunct(m[1]);
+}
+
+function linkifyDoiAndUrls(escapedHtml) {
+  // Link explicit https://doi.org/... or http(s)://... first
+  let out = escapedHtml.replace(
+    /(https?:\/\/[^\s<]+)/gi,
+    (match) => {
+      const url = cleanTrailingPunct(match);
+      const tail = match.slice(url.length);
+      return `<a class="compact-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${tail}`;
+    }
+  );
+  // Link bare DOIs (not already inside an href or anchor text)
+  out = out.replace(
+    /(^|[\s(;,])((?:doi:\s*)?(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+))/gi,
+    (match, lead, full) => {
+      const rawDoi = full.replace(/^doi:\s*/i, "");
+      const doi = cleanTrailingPunct(rawDoi);
+      const tail = rawDoi.slice(doi.length);
+      const prefix = /^doi:\s*/i.test(full) ? full.match(/^doi:\s*/i)[0] : "";
+      return `${lead}${prefix}<a class="compact-link" href="https://doi.org/${doi}" target="_blank" rel="noopener noreferrer">${doi}</a>${tail}`;
+    }
+  );
+  return out;
+}
+
 function showReferencePopover(spec, anchorEl) {
   const nums = expandCiteSpec(spec);
   if (!nums.length || !state.manuscript?.references?.length) return;
@@ -1231,12 +1268,30 @@ function showReferencePopover(spec, anchorEl) {
   if (!matched.length) return;
 
   els.refPopover.innerHTML = matched
-    .map((r) => `<div style="margin-bottom:8px;"><strong>Ref. ${r.num}.</strong> ${escapeHtml(r.text)}</div>`)
+    .map((r) => {
+      const doi = extractDoi(r.text);
+      const urlMatch = !doi && r.text.match(/https?:\/\/[^\s]+/i);
+      const directUrl = doi ? `https://doi.org/${doi}` : urlMatch ? cleanTrailingPunct(urlMatch[0]) : null;
+      const scholarUrl = `https://scholar.google.com/scholar?q=${encodeURIComponent(r.text.slice(0, 180))}`;
+      const bodyHtml = linkifyDoiAndUrls(escapeHtml(r.text));
+      return `
+        <div style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #eef1f5;">
+          <div><strong>Ref. ${r.num}.</strong> ${bodyHtml}</div>
+          <div style="margin-top:6px;display:flex;gap:14px;align-items:center;">
+            ${
+              directUrl
+                ? `<a class="compact-link" href="${escapeHtml(directUrl)}" target="_blank" rel="noopener noreferrer">${doi ? "Open DOI ↗" : "Open link ↗"}</a>`
+                : ""
+            }
+            <a class="compact-link" href="${escapeHtml(scholarUrl)}" target="_blank" rel="noopener noreferrer">Google Scholar ↗</a>
+          </div>
+        </div>`;
+    })
     .join("");
 
   const rect = anchorEl.getBoundingClientRect();
   els.refPopover.classList.remove("hidden");
-  const top = Math.min(window.innerHeight - 180, rect.bottom + 8);
+  const top = Math.min(window.innerHeight - 200, rect.bottom + 8);
   const left = Math.min(window.innerWidth - 480, Math.max(12, rect.left));
   els.refPopover.style.top = `${Math.max(12, top)}px`;
   els.refPopover.style.left = `${left}px`;
